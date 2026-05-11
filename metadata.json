@@ -1,0 +1,5 @@
+{
+  "name": "Factory Energy & Material Manager",
+  "description": "A vanilla JS dashboard and map editor connected to Supabase for tracking energy usage and material flow.",
+  "requestFramePermissions": []
+}

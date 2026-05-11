@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Energy Map</title>
+  <style>
+  * { box-sizing: border-box; }
+  .main-btn { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border: none; padding: 12px 24px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; transition: all 0.2s ease; box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3); }
+  .main-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); }
+  .save-btn { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); color: white; border: none; padding: 12px 24px; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 600; transition: all 0.2s ease; box-shadow: 0 2px 8px rgba(17, 153, 142, 0.3); }
+  .save-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(17, 153, 142, 0.4); }
+  #save-status { font-size: 13px; font-weight: 500; padding: 8px 16px; border-radius: 6px; background: #f5f5f5; color: #666; transition: all 0.3s ease; }
+  #input-modal { display: none; position: fixed; background: white; border-radius: 12px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); padding: 20px; z-index: 10000; width: 420px; max-width: 95vw; max-height: 90vh; overflow-y: auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif; font-size: 14px; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  .modal-label { display: block; margin-bottom: 16px; font-weight: 600; color: #333; font-size: 13px; }
+  #input-modal input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1.5px solid #e0e0e0; font-size: 14px; margin-top: 6px; transition: border-color 0.2s ease; }
+  #input-modal input:focus { outline: none; border-color: #667eea; box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1); }
+  #input-modal .field-row { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+  #input-modal .field-row input { flex: 1; font-size: 13px; margin-top: 0; }
+  #input-modal .field-row button { width: 36px; height: 36px; border-radius: 6px; border: 1.5px solid #e0e0e0; background: white; cursor: pointer; color: #666; transition: all 0.2s ease; }
+  #input-modal .field-row button:hover { background: #fee; border-color: #f88; color: #d33; }
+  .button-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+  .modal-btn { padding: 10px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s ease; border: none; }
+  .modal-btn.primary { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3); }
+  .modal-btn.primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4); }
+  .modal-btn.secondary { background: white; color: #555; border: 1.5px solid #e0e0e0; }
+  .modal-btn.secondary:hover { background: #f8f8f8; border-color: #ccc; }
+  #fields-container { max-height: 300px; overflow-y: auto; padding: 12px; border: 1.5px dashed #e0e0e0; border-radius: 8px; background: #fafafa; margin-top: 8px; }
+  #modal-log { font-size: 12px; color: #666; margin-top: 12px; padding: 8px 12px; background: #f5f5f5; border-radius: 6px; min-height: 36px; }
+  #delete-node-btn { position: absolute; display: none; background: #ff4757; color: white; border: none; border-radius: 50%; width: 28px; height: 28px; cursor: pointer; z-index: 9999; font-size: 16px; box-shadow: 0 2px 8px rgba(255, 71, 87, 0.4); transition: all 0.2s ease; }
+  #delete-node-btn:hover { background: #ee5a6f; transform: scale(1.1); }
+  #fit-view-btn { position: absolute; top: 10px; left: 10px; z-index: 999; background: white; border: 1px solid #ccc; border-radius: 4px; width: 32px; height: 32px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 18px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); transition: background 0.2s; }
+  #fit-view-btn:hover { background: #f5f5f5; }
+  </style>
+</head>
+<body>
+
+<div id="cy-container" style="width:100%; height:560px; border:1px solid #e0e0e0; border-radius:8px; position:relative; background:transparent;">
+  <button id="fit-view-btn" title="Reset View">⤢</button>
+</div>
+<div style="margin-top:16px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+  <button id="add-stable-btn" class="main-btn">Add Stable Flow Unit</button>
+  <button id="add-discrete-btn" class="main-btn">Add Discrete Unit</button>
+  <button id="save-all-btn" class="save-btn">Save & Calculate</button>
+  <span id="save-status"></span>
+</div>
+<button id="delete-node-btn">X</button>
+
+<div id="input-modal">
+  <div id="modal-header" style="display:flex; gap:8px; align-items:center; justify-content:space-between; margin-bottom:12px; cursor:move; padding:8px; margin:-8px -8px 12px -8px; background:#f5f5f5; border-radius:8px 8px 0 0;">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span style="font-size:18px;">Settings</span>
+      <h3 id="modal-title" style="margin:0;">Edit</h3>
+    </div>
+    <div style="font-size:11px; color:#888; text-transform:uppercase; letter-spacing:0.5px;" id="modal-subtitle"></div>
+  </div>
+  <label class="modal-label">Label<input id="modal-label" type="text"></label>
+  <label class="modal-label">Description<input id="modal-description" type="text" placeholder="e.g. oil tank, electricity meter"></label>
+  <div id="fields-container"></div>
+  <div class="button-grid">
+    <button id="add-field-btn" class="modal-btn secondary">Add Field</button>
+    <button id="upload-photo-btn" class="modal-btn secondary">Photo OCR</button>
+    <button id="external-sync-btn" class="modal-btn secondary">Sync DB</button>
+    <button id="sensor-connect-btn" class="modal-btn secondary">Sensor</button>
+  </div>
+  <div style="display:flex; gap:8px; margin-top:16px;">
+    <button id="save-modal-btn" class="modal-btn primary">Save</button>
+    <button id="close-modal-btn" class="modal-btn secondary">X Close</button>
+  </div>
+  <div id="modal-log"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.23.0/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+document.addEventListener('DOMContentLoaded', async function() {
+  const supabaseUrl = 'https://zoyzqyavuamjuuqruscz.supabase.co';
+  const supabaseKey = 'sb_publishable_kBew0vtEp8DVAf38OmgKOg_qhlv_uxf';
+  const supabase = window.supabase.createClient(supabaseUrl, supabaseKey);
+  const saveStatus = document.getElementById('save-status');
+
+  function generateUUID() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  function showStatus(msg, isError = false) {
+    saveStatus.textContent = msg;
+    saveStatus.style.background = isError ? '#fee' : '#e8f5e9';
+    saveStatus.style.color = isError ? '#d32f2f' : '#2e7d32';
+    saveStatus.style.display = 'inline-block';
+    setTimeout(() => { saveStatus.textContent = ''; saveStatus.style.display = 'none'; }, 3000);
+  }
+
+  const cy = cytoscape({
+    container: document.getElementById('cy-container'),
+    style: [
+      { selector: 'node[root]', style: { shape:'rectangle', 'background-image':'data(icon)', 'background-fit':'cover', 'background-opacity':0, width:'data(width)', height:'data(height)', label:'' } },
+      { selector: 'node[user]', style: { shape:'ellipse', 'background-color':'#000', 'border-width':2, 'border-color':'#000', width:'data(width)', height:'data(height)', label:'data(label)', 'text-valign':'center','text-halign':'center','font-size':12, color:'#99ccff' } },
+      { selector: 'node:selected', style: { 'border-color':'#667eea', 'border-width': 4 } },
+      { selector: '.source-node', style: { 'border-color':'#2ecc71', 'border-width': 4, 'background-color': '#2ecc71' } },
+      { selector: 'edge', style: { 'line-color':'#888', 'target-arrow-shape':'triangle', 'curve-style':'bezier' } },
+      { selector: 'edge:selected', style: { 'width': 4, 'line-color': '#667eea' } }
+    ],
+    elements: [],
+    userZoomingEnabled: true,
+    userPanningEnabled: true,
+    autoungrabify: false
+  });
+
+  const utilityId = '00000000-0000-0000-0000-000000000001';
+  const fuelId = '00000000-0000-0000-0000-000000000002';
+
+  const rootNodes = [
+    { group: 'nodes', data: { id: utilityId, root: true, icon:'https://raw.githubusercontent.com/slau-esghg/esghg/main/scope_1.png', width: 220, height: 220, label: 'Utility' }, position: { x: 220, y: 140 }, locked: true },
+    { group: 'nodes', data: { id: fuelId, root: true, icon:'https://raw.githubusercontent.com/slau-esghg/esghg/main/Scope_2.png', width: 220, height: 220, label: 'Fuel' }, position: { x: 220, y: 380 }, locked: true }
+  ];
+  cy.add(rootNodes);
+  
+  async function saveRootNodes() {
+    await supabase.from('nodes').upsert(rootNodes.map(n => ({
+        id: n.data.id, name: n.data.label, type: 'root', category: 'energy', description: 'Root',
+        properties: { icon: n.data.icon, width: n.data.width, height: n.data.height, position: n.position, isRoot: true }
+    })), { onConflict: 'id' });
+  }
+  saveRootNodes();
+
+  async function loadFromSupabase() {
+    try {
+        showStatus('🔄 Loading...');
+        const { data: nodes } = await supabase.from('nodes').select('*').eq('category', 'energy');
+        const { data: edges } = await supabase.from('edges').select('*').eq('category', 'energy');
+
+        if (nodes) nodes.forEach(node => {
+            if (cy.getElementById(node.id).length) return;
+            const props = node.properties || {};
+            cy.add({
+                group: 'nodes',
+                data: { id: node.id, user: true, label: node.name || 'Node', description: node.description, inputs: props.inputs, width: props.width||100, height: props.height||50 },
+                position: props.position || { x: 400, y: 200 }
+            });
+        });
+
+        if (edges) edges.forEach(edge => {
+            if (cy.getElementById(edge.id).length) return;
+            if (cy.getElementById(edge.source_node).length && cy.getElementById(edge.target_node).length) {
+                cy.add({
+                    group: 'edges',
+                    data: { id: edge.id, source: edge.source_node, target: edge.target_node, label: edge.properties?.label || '', inputs: edge.properties?.inputs || {} }
+                });
+            }
+        });
+        
+        cy.elements().forEach(attachInteractions);
+        cy.fit(50); // Auto-fit to viewport
+        showStatus(`✓ Loaded ${nodes?.length||0} nodes`);
+    } catch (e) { console.error(e); }
+  }
+
+  document.getElementById('fit-view-btn').onclick = () => cy.fit(50);
+
+  // TRIGGER DB CALCULATION
+  async function triggerCalculation() {
+      showStatus('⚡ Calculating...');
+      try {
+          const { data, error } = await supabase.functions.invoke('production', { method: 'POST' });
+          if (error) throw error;
+          if (data && data.success === false) throw new Error(data.error || "Unknown Function Error");
+          showStatus('✓ Calc Complete');
+      } catch (e) {
+          console.error("Calc failed", e);
+          showStatus('⚠ Calc Error: ' + (e.message || "Unknown"), true);
+      }
+  }
+
+  async function saveToSupabase() {
+    try {
+        showStatus('💾 Saving...');
+        
+        const nodes = cy.nodes().map(node => ({
+            id: node.id(),
+            name: node.data('label') || 'Node',
+            type: node.data('root') ? 'root' : 'custom',
+            category: 'energy',
+            description: node.data('description') || '',
+            properties: {
+                inputs: node.data('inputs') || {},
+                width: node.data('width'), height: node.data('height'),
+                position: node.position(),
+                isRoot: node.data('root') || false,
+                icon: node.data('icon') || null
+            }
+        }));
+
+        if (nodes.length) await supabase.from('nodes').upsert(nodes, { onConflict: 'id' });
+
+        const validIds = new Set(nodes.map(n => n.id));
+        const edges = cy.edges().filter(e => validIds.has(e.data('source')) && validIds.has(e.data('target'))).map(edge => ({
+            id: edge.id(),
+            source_node: edge.data('source'),
+            target_node: edge.data('target'),
+            category: 'energy',
+            properties: { label: edge.data('label') || '', inputs: edge.data('inputs') || {} }
+        }));
+
+        if (edges.length) await supabase.from('edges').upsert(edges, { onConflict: 'id' });
+        await triggerCalculation();
+
+    } catch (err) {
+        console.error('Save error:', err);
+        showStatus('⚠ Save failed', true);
+    }
+  }
+
+  const deleteBtn = document.getElementById('delete-node-btn');
+  let currentTarget = null;
+  let sourceNodeForEdge = null;
+  const suppressTapUntil = {};
+
+  function showDeleteButton(ele) {
+    currentTarget = ele;
+    const bb = ele.renderedBoundingBox();
+    const rect = document.getElementById('cy-container').getBoundingClientRect();
+    deleteBtn.style.left = (bb.x2 + rect.left - 18) + 'px';
+    deleteBtn.style.top = (bb.y1 + rect.top - 18) + 'px';
+    deleteBtn.style.display = 'block';
+  }
+
+  async function deleteFromSupabase(id, isNode) {
+    if (isNode) {
+        await supabase.from('edges').delete().eq('source_node', id);
+        await supabase.from('edges').delete().eq('target_node', id);
+        await supabase.from('nodes').delete().eq('id', id);
+    } else {
+        await supabase.from('edges').delete().eq('id', id);
+    }
+  }
+
+  deleteBtn.onclick = async () => {
+    if (!currentTarget || !confirm('Delete?')) return;
+    const id = currentTarget.id();
+    const isNode = currentTarget.isNode();
+    if (isNode) currentTarget.connectedEdges().remove();
+    currentTarget.remove();
+    deleteBtn.style.display='none';
+    currentTarget = null;
+    await deleteFromSupabase(id, isNode);
+    showStatus('Deleted');
+  };
+
+  cy.on('tap', evt => {
+    if (evt.target === cy) { deleteBtn.style.display='none'; currentTarget=null; if(sourceNodeForEdge){sourceNodeForEdge.removeClass('source-node'); sourceNodeForEdge=null;} }
+  });
+
+  function createUserNode(isHorizontal=true) {
+    const id = generateUUID();
+    const width = isHorizontal ? 100 : 50;
+    const height = isHorizontal ? 50 : 100;
+    const base = cy.nodes('[root]').sort((a,b)=>a.position('y')-b.position('y'))[0];
+    const node = cy.add({
+      group:'nodes',
+      data:{ id, user:true, label:'Node', width, height },
+      position:{ x: base.position('x')+120, y: base.position('y') }
+    })[0];
+    attachInteractions(node);
+    scheduleAutoSave();
+  }
+
+  document.getElementById('add-stable-btn').onclick = () => createUserNode(true);
+  document.getElementById('add-discrete-btn').onclick = () => createUserNode(false);
+
+  cy.on('tap','node', evt => {
+    const node = evt.target;
+    if (suppressTapUntil[node.id()] && Date.now() < suppressTapUntil[node.id()]) { delete suppressTapUntil[node.id()]; return; }
+    
+    if (sourceNodeForEdge) {
+        if (sourceNodeForEdge.id() === node.id() || (sourceNodeForEdge.data('root') && node.data('root'))) {
+            sourceNodeForEdge.removeClass('source-node'); sourceNodeForEdge = null; return;
+        }
+        const edgeId = generateUUID();
+        const edge = cy.add({ group:'edges', data:{ id:edgeId, source:sourceNodeForEdge.id(), target:node.id() } })[0];
+        attachInteractions(edge);
+        sourceNodeForEdge.removeClass('source-node'); sourceNodeForEdge = null;
+        scheduleAutoSave();
+        return;
+    }
+    sourceNodeForEdge = node;
+    node.addClass('source-node');
+  });
+
+  function setupLongPress(ele) {
+    let timer;
+    ele.on('mousedown touchstart', () => {
+      timer = setTimeout(() => { if(!ele.data('root')) showDeleteButton(ele); }, 800);
+    });
+    ele.on('mouseup mouseleave touchend', () => clearTimeout(timer));
+  }
+
+  function setupDoubleClick(ele) {
+    let clickTimer;
+    ele.on('tap', () => {
+      if (clickTimer == null) { clickTimer = setTimeout(() => clickTimer = null, 300); }
+      else { 
+          clearTimeout(clickTimer); clickTimer = null; suppressTapUntil[ele.id()]=Date.now()+500;
+          if(sourceNodeForEdge){sourceNodeForEdge.removeClass('source-node'); sourceNodeForEdge=null;}
+          openModalForElement(ele); 
+      }
+    });
+  }
+
+  function attachInteractions(ele) { setupLongPress(ele); setupDoubleClick(ele); }
+
+  const modal = document.getElementById('input-modal');
+  const modalLabel = document.getElementById('modal-label');
+  const modalDescription = document.getElementById('modal-description');
+  const fieldsContainer = document.getElementById('fields-container');
+  const mapping = [ { re:/oil|tank|fuel/i, keys:['fuel_type','quantity','level'] }, { re:/electric|meter/i, keys:['kwh_per_day','operating_hours_day'] } ];
+
+  function openModalForElement(ele) {
+    currentTarget = ele;
+    modalLabel.value = ele.data('label') || '';
+    modalDescription.value = ele.data('description') || '';
+    fieldsContainer.innerHTML = '';
+    const stored = currentTarget.data('inputs') || {};
+    
+    if (Object.keys(stored).length) { 
+       for (const k in stored) addFieldRow(k, stored[k]); 
+    } else { 
+       generateFieldsFromDescription(modalDescription.value); 
+    }
+    
+    modal.style.display = 'block';
+  }
+
+  function generateFieldsFromDescription(desc) {
+    fieldsContainer.innerHTML = '';
+    let keys = ['kwh_per_day', 'operating_hours_day', 'power_kw'];
+    for (const m of mapping) { if (m.re.test((desc||'').toLowerCase())) { keys = m.keys; break; } }
+    keys.forEach(k => addFieldRow(k, ''));
+  }
+
+  function addFieldRow(key='', value='') {
+    const row = document.createElement('div'); row.className = 'field-row';
+    row.innerHTML = `<input class="f-key" value="${key}" placeholder="key"><input class="f-val" value="${value}" placeholder="val"><button onclick="this.parentElement.remove()">X</button>`;
+    fieldsContainer.appendChild(row);
+    // SCROLL TO BOTTOM
+    fieldsContainer.scrollTop = fieldsContainer.scrollHeight;
+  }
+
+  // FIX: Use direct property assignment to ensure it works
+  const addBtn = document.getElementById('add-field-btn');
+  if(addBtn) {
+      addBtn.onclick = function() { addFieldRow(); };
+  }
+
+  document.getElementById('save-modal-btn').onclick = () => {
+    if (!currentTarget) return;
+    const data = {};
+    fieldsContainer.querySelectorAll('.field-row').forEach(r => {
+        const k = r.querySelector('.f-key').value.trim();
+        if(k) data[k] = r.querySelector('.f-val').value.trim();
+    });
+    currentTarget.data('label', modalLabel.value);
+    currentTarget.data('description', modalDescription.value);
+    currentTarget.data('inputs', data);
+    modal.style.display = 'none';
+    scheduleAutoSave();
+  };
+  document.getElementById('close-modal-btn').onclick = () => { modal.style.display='none'; currentTarget=null; };
+  document.getElementById('save-all-btn').onclick = saveToSupabase;
+
+  let autoSaveTimer;
+  function scheduleAutoSave() { clearTimeout(autoSaveTimer); autoSaveTimer = setTimeout(saveToSupabase, 2000); }
+
+  await loadFromSupabase();
+});
+</script>
+</body>
+</html>

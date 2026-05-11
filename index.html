@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Factory Energy Dashboard</title>
+  <style>
+    :root { --card-bg:#020617; --text:#cbd5e1; --accent:#3b82f6; --border:#1e293b; --value:#ffffff; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    html, body { height: 100%; width: 100%; overflow: hidden; }
+    
+    body { 
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; 
+      background: transparent; 
+      color: var(--text); 
+      padding: 20px; 
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    
+    .dashboard-title {
+      font-size: 32px; font-weight: 800; color: #000; margin-bottom: 20px; text-transform: uppercase; letter-spacing: 1px;
+      text-shadow: 1px 1px 0 #fff, 2px 2px 0 #fff, 3px 3px 0 #fff;
+    }
+
+    .dashboard-grid { 
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; width: 100%;
+    }
+
+    .metric-card { 
+      background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 24px; 
+      transition: transform 0.2s, border-color 0.2s; display: flex; flex-direction: column; 
+      justify-content: space-between; min-height: 180px; position: relative; overflow: hidden;
+    }
+
+    .metric-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+
+    .metric-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .metric-title { font-size: 13px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+    
+    .detail-btn { background: transparent; border: none; cursor: pointer; color: #64748b; padding: 4px; border-radius: 4px; transition: all 0.2s; }
+    .detail-btn:hover { color: var(--accent); background: rgba(255,255,255,0.05); }
+    .detail-btn svg { width: 18px; height: 18px; fill: currentColor; }
+
+    .metric-body { margin-bottom: 20px; }
+    .metric-value { font-size: 36px; font-weight: 700; color: var(--value); display: block; line-height: 1.1; }
+    .metric-unit { font-size: 14px; color: #64748b; font-weight: 500; margin-top: 4px; display: block; }
+
+    .chart-container { height: 60px; width: calc(100% + 10px); margin-top: auto; margin-left: -5px; }
+
+    /* Modal */
+    #modal-overlay { display: none; position: absolute; inset: 0; z-index: 9999; pointer-events: none; }
+    #detail-modal {
+      pointer-events: auto; position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      width: 95%; max-height: 500px; background: #0f172a; border: 1px solid var(--border); 
+      border-radius: 16px; display: flex; flex-direction: column; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.8); z-index: 10000;
+    }
+
+    .modal-header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: rgba(15, 23, 42, 0.95); border-radius: 16px 16px 0 0; }
+    .modal-title { font-size: 18px; font-weight: 600; color: white; }
+    .modal-controls { display: flex; gap: 10px; }
+    .modal-search { background: #1e293b; border: 1px solid var(--border); color: white; padding: 8px 12px; border-radius: 8px; font-size: 13px; width: 160px; outline: none; }
+    .modal-sort, .close-modal { background: #1e293b; border: 1px solid var(--border); color: #cbd5e1; padding: 8px; border-radius: 8px; cursor: pointer; }
+    
+    .modal-body { flex: 1; overflow-y: auto; }
+    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--border); transition: background 0.2s; }
+    .list-item:hover { background: rgba(30, 41, 59, 0.5); }
+    .item-name { font-size: 14px; font-weight: 500; color: #e2e8f0; }
+    .item-val { font-size: 15px; font-weight: 700; color: var(--accent); }
+    .item-sub { font-size: 12px; color: #64748b; text-align: right; margin-top: 2px; }
+
+    #debug-footer { position: fixed; bottom: 0; left: 0; right: 0; background: transparent; color: #0f0; font-family: monospace; font-size: 10px; padding: 2px 8px; opacity: 0.3; text-align: right; pointer-events: none; }
+  </style>
+</head>
+<body>
+
+<div class="dashboard-title">Energy Tracking</div>
+
+<div class="dashboard-grid">
+  <div class="metric-card">
+    <div class="metric-header"><div class="metric-title">Live Energy Load</div><button class="detail-btn" onclick="openDetails('energy')"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button></div>
+    <div class="metric-body"><span id="energy-value" class="metric-value">--</span><span class="metric-unit">kWh</span></div>
+    <div class="chart-container"><canvas id="energy-chart"></canvas></div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-header"><div class="metric-title">Avg Runtime</div><button class="detail-btn" onclick="openDetails('runtime')"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button></div>
+    <div class="metric-body"><span id="runtime-value" class="metric-value">--</span><span class="metric-unit">hours / day</span></div>
+    <div class="chart-container"><canvas id="runtime-chart"></canvas></div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-header"><div class="metric-title">Energy Efficiency</div><button class="detail-btn" onclick="openDetails('efficiency')"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button></div>
+    <div class="metric-body"><span id="perunit-value" class="metric-value">--</span><span class="metric-unit">kWh / Unit</span></div>
+    <div class="chart-container"><canvas id="perunit-chart"></canvas></div>
+  </div>
+
+  <div class="metric-card">
+    <div class="metric-header"><div class="metric-title">Active Alerts</div><button class="detail-btn" onclick="openDetails('alerts')"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button></div>
+    <div class="metric-body"><span id="alerts-value" class="metric-value">--</span><span class="metric-unit">issues detected</span></div>
+    <div class="chart-container"><canvas id="alerts-chart"></canvas></div>
+  </div>
+</div>
+
+<div id="modal-overlay"><div id="detail-modal">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title-text">Details</div>
+      <div class="modal-controls">
+        <input type="text" class="modal-search" id="modal-search" placeholder="Filter..." onkeyup="filterList()">
+        <button class="modal-sort" onclick="toggleSort()">⇅</button>
+        <button class="close-modal" onclick="closeDetails()">×</button>
+      </div>
+    </div>
+    <div class="modal-body" id="modal-list"></div>
+</div></div>
+
+<div id="debug-footer">Connecting...</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+(function() {
+  const log = (msg) => document.getElementById('debug-footer').textContent = msg;
+  const waitForLibs = setInterval(() => { if (window.supabase && typeof Chart !== 'undefined') { clearInterval(waitForLibs); initApp(); } }, 100);
+
+  let globalData = [], currentList = [], sortAsc = false;
+
+  function initApp() {
+      const supabase = window.supabase.createClient('https://zoyzqyavuamjuuqruscz.supabase.co', 'sb_publishable_kBew0vtEp8DVAf38OmgKOg_qhlv_uxf', { auth: { persistSession: false } });
+
+      const chartOpts = { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{x:{display:false},y:{display:false}}, elements:{ line:{tension:0.4, borderWidth:2}, point:{radius:0} } };
+      const charts = {
+          energy: new Chart(document.getElementById('energy-chart'), { type:'line', options:chartOpts, data:{labels:Array(20).fill(''), datasets:[{data:Array(20).fill(0), borderColor:'#3b82f6', backgroundColor:'#3b82f615', fill:true}]} }),
+          runtime: new Chart(document.getElementById('runtime-chart'), { type:'line', options:chartOpts, data:{labels:Array(20).fill(''), datasets:[{data:Array(20).fill(0), borderColor:'#8b5cf6', backgroundColor:'#8b5cf615', fill:true}]} }),
+          perunit: new Chart(document.getElementById('perunit-chart'), { type:'line', options:chartOpts, data:{labels:Array(20).fill(''), datasets:[{data:Array(20).fill(0), borderColor:'#10b981', backgroundColor:'#10b98115', fill:true}]} }),
+          alerts: new Chart(document.getElementById('alerts-chart'), { type:'bar', options:chartOpts, data:{labels:Array(20).fill(''), datasets:[{data:Array(20).fill(0), backgroundColor:'#ef4444'}]} })
+      };
+
+      function pushData(chart, val) { const d = chart.data.datasets[0].data; d.shift(); d.push(val); chart.update(); }
+
+      async function updateDashboard() {
+        try {
+          // Fetch last 500 records. This is more robust than fetching just the latest batch,
+          // because if a node update failed in the last batch, we can still find its previous record.
+          const { data: rows, error } = await supabase
+              .from('production_data')
+              .select('*')
+              .order('timestamp', { ascending: false })
+              .limit(500);
+
+          if (error || !rows || rows.length === 0) { log("No data yet"); return; }
+
+          const { data: nodes } = await supabase.from('nodes').select('id, name');
+          const nodeMap = {};
+          (nodes||[]).forEach(n => nodeMap[n.id] = n.name);
+
+          // Deduplicate: Keep only the LATEST record for each node_id
+          const latestByNode = {};
+          rows.forEach(r => {
+             if (!latestByNode[r.node_id]) {
+                 latestByNode[r.node_id] = r;
+             }
+          });
+          
+          globalData = Object.values(latestByNode).map(r => ({
+              name: nodeMap[r.node_id] || 'Unknown',
+              energy: r.energy_kwh || 0,
+              runtime: r.runtime_hours || 0,
+              units: r.units_produced || 0,
+              timestamp: r.timestamp
+          }));
+
+          let totalEnergy = 0, totalRuntime = 0, count = 0;
+          globalData.forEach(r => { 
+              totalEnergy += r.energy; 
+              if(r.runtime > 0) { totalRuntime += r.runtime; count++; } 
+          });
+
+          const avgRuntime = count ? (totalRuntime/count) : 0;
+          const perUnit = totalEnergy > 0 ? (totalEnergy / 1000) : 0; 
+          
+          // Timestamp from the most recent record found
+          const displayTime = globalData.length > 0 ? new Date(globalData[0].timestamp).toLocaleTimeString() : '--:--';
+
+          document.getElementById('energy-value').textContent = totalEnergy.toLocaleString(undefined, {maximumFractionDigits:0});
+          document.getElementById('runtime-value').textContent = avgRuntime.toFixed(1);
+          document.getElementById('perunit-value').textContent = perUnit.toFixed(2);
+          document.getElementById('alerts-value').textContent = "0";
+
+          pushData(charts.energy, totalEnergy);
+          pushData(charts.runtime, avgRuntime);
+          pushData(charts.perunit, perUnit);
+          
+          log(`Updated: ${displayTime}`);
+        } catch (e) { log("Err: " + e.message); }
+      }
+      
+      updateDashboard(); setInterval(updateDashboard, 5000);
+  }
+
+  window.openDetails = (type) => {
+      currentList = [];
+      const title = document.getElementById('modal-title-text');
+      if (type === 'energy') { title.textContent = 'Energy Load'; currentList = globalData.map(d => ({ name: d.name, val: d.energy, unit: 'kWh' })).filter(d => d.val > 0); }
+      else if (type === 'runtime') { title.textContent = 'Avg Runtime'; currentList = globalData.map(d => ({ name: d.name, val: d.runtime, unit: 'hrs' })).filter(d => d.val > 0); }
+      else { title.textContent = 'Details'; currentList = []; }
+      
+      sortAsc = false; renderList();
+      document.getElementById('modal-overlay').style.display = 'block';
+  };
+  window.closeDetails = () => document.getElementById('modal-overlay').style.display = 'none';
+  window.renderList = () => {
+      const filter = document.getElementById('modal-search').value.toLowerCase();
+      currentList.sort((a, b) => sortAsc ? a.val - b.val : b.val - a.val);
+      const html = currentList.filter(i => i.name.toLowerCase().includes(filter))
+          .map(i => `<div class="list-item"><div class="item-name">${i.name}</div><div style="text-align:right"><div class="item-val">${Number(i.val).toLocaleString()}</div><div class="item-sub">${i.unit}</div></div></div>`).join('');
+      document.getElementById('modal-list').innerHTML = html || '<div style="padding:20px;text-align:center;color:#666">No data</div>';
+  };
+  window.toggleSort = () => { sortAsc = !sortAsc; renderList(); };
+  window.filterList = () => renderList();
+})();
+</script>
+</body>
+</html>

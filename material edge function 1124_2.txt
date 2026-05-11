@@ -1,0 +1,181 @@
+﻿import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+const corsHeaders = {
+'Access-Control-Allow-Origin': '*',
+'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+'Access-Control-Allow-Methods': 'POST, GET, OPTIONS, PUT, DELETE'
+};
+Deno.serve(async (req)=>{
+if (req.method === 'OPTIONS') return new Response('ok', {
+headers: corsHeaders
+});
+try {
+const supabaseUrl = Deno.env.get('PROJECT_URL') ?? Deno.env.get('SUPABASE_URL');
+const supabaseKey = Deno.env.get('PROJECT_SERVICE_ROLE_KEY') ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+if (!supabaseUrl || !supabaseKey) throw new Error("Missing Secrets");
+const supabase = createClient(supabaseUrl, supabaseKey);
+// 1. Fetch Graph
+const { data: nodes, error: nErr } = await supabase.from('nodes').select('*');
+if (nErr) throw nErr;
+const { data: edges, error: eErr } = await supabase.from('edges').select('*').eq('category', 'material');
+if (eErr) throw eErr;
+// 2. AGGRESSIVE CLEANUP
+const materialNodeIds = nodes.filter((n)=>n.category === 'material').map((n)=>n.id);
+if (materialNodeIds.length > 0) {
+await supabase.from('tracking_data').delete().in('node_id', materialNodeIds);
+}
+// 3. Build Graph
+const adj = {};
+const nodeMap = {};
+nodes.forEach((n)=>{
+nodeMap[n.id] = n;
+adj[n.id] = [];
+});
+edges.forEach((e)=>{
+if (adj[e.source_node]) adj[e.source_node].push(e);
+});
+// 4. Delta Simulation Setup
+const queue = [];
+const totalStats = {};
+nodes.forEach((n)=>{
+totalStats[n.id] = {
+quantity: 0,
+recycled: 0
+};
+});
+const clean = (v)=>{
+if (v === undefined || v === null || v === '') return 0;
+const f = parseFloat(String(v).replace(/[^\d.]/g, ''));
+return isNaN(f) ? 0 : f;
+};
+// --- STRICT INPUT READING ---
+nodes.forEach((n)=>{
+if (n.category === 'material' && !n.properties?.isRoot) {
+const inputs = n.properties?.inputs || {};
+let valToClean = undefined;
+let multiplier = 1;
+if (inputs.quantity_kg !== undefined && inputs.quantity_kg !== "") valToClean = inputs.quantity_kg;
+else if (inputs.inventory_kg !== undefined && inputs.inventory_kg !== "") valToClean = inputs.inventory_kg;
+else if (inputs.amount !== undefined && inputs.amount !== "") valToClean = inputs.amount;
+else if (inputs.input_kg !== undefined && inputs.input_kg !== "") valToClean = inputs.input_kg;
+if (!valToClean) {
+if (inputs.quantity_tons !== undefined && inputs.quantity_tons !== "") {
+valToClean = inputs.quantity_tons;
+multiplier = 1000;
+} else if (inputs.inventory_tons !== undefined && inputs.inventory_tons !== "") {
+valToClean = inputs.inventory_tons;
+multiplier = 1000;
+} else if (inputs.current_inventory_tons !== undefined && inputs.current_inventory_tons !== "") {
+valToClean = inputs.current_inventory_tons;
+multiplier = 1000;
+}
+}
+const startMass = clean(valToClean) * multiplier;
+if (startMass > 0) {
+queue.push({
+id: n.id,
+mass: startMass
+});
+}
+}
+});
+// 5. Run Simulation
+let iterations = 0;
+const MAX_ITERATIONS = 20000;
+const MIN_MASS = 0.001;
+while(queue.length > 0 && iterations < MAX_ITERATIONS){
+iterations++;
+const packet = queue.shift();
+if (!packet || !nodeMap[packet.id]) continue;
+if (packet.mass < MIN_MASS) continue;
+const node = nodeMap[packet.id];
+const inputs = node.properties?.inputs || {};
+totalStats[packet.id].quantity += packet.mass;
+let yieldPct = 1.0;
+if (inputs.yield_pct !== undefined && inputs.yield_pct !== "") yieldPct = clean(inputs.yield_pct) / 100;
+else if (inputs.yield_percent !== undefined && inputs.yield_percent !== "") yieldPct = clean(inputs.yield_percent) / 100;
+else {
+const wasteVal = clean(inputs.waste || inputs.waste_rate || inputs.scrap || inputs.loss);
+if (wasteVal > 0) yieldPct = 1 - (wasteVal > 1 ? wasteVal / 100 : wasteVal);
+}
+if (yieldPct < 0) yieldPct = 0;
+if (yieldPct > 1) yieldPct = 1;
+const outputMass = packet.mass * yieldPct;
+const wasteMass = packet.mass - outputMass;
+totalStats[packet.id].recycled += wasteMass;
+const outEdges = adj[packet.id] || [];
+if (outEdges.length > 0 && outputMass > 0) {
+const massPerEdge = outputMass / outEdges.length;
+for (const edge of outEdges){
+const eInputs = edge.properties?.inputs || {};
+let transportLossPct = 0;
+const lossRaw = clean(eInputs.loss_rate || eInputs.transport_loss || eInputs.spoilage);
+if (lossRaw > 0) transportLossPct = lossRaw > 1 ? lossRaw / 100 : lossRaw;
+const edgeWaste = massPerEdge * transportLossPct;
+const deliveredMass = massPerEdge - edgeWaste;
+totalStats[packet.id].recycled += edgeWaste;
+if (deliveredMass > MIN_MASS) queue.push({
+id: edge.target_node,
+mass: deliveredMass
+});
+}
+}
+}
+// 6. Insert Results
+const payload = [];
+const now = new Date().toISOString();
+for(const nodeId in totalStats){
+const node = nodeMap[nodeId];
+if (node && node.category === 'material' && !node.properties?.isRoot) {
+const stats = totalStats[nodeId];
+const inputs = node.properties?.inputs || {};
+let calcYield = 0;
+if (stats.quantity > 0) {
+calcYield = (stats.quantity - stats.recycled) / stats.quantity * 100;
+} else {
+let theoreticalYield = 1.0;
+if (inputs.yield_pct !== undefined && inputs.yield_pct !== "") theoreticalYield = clean(inputs.yield_pct) / 100;
+else if (inputs.yield_percent !== undefined && inputs.yield_percent !== "") theoreticalYield = clean(inputs.yield_percent) / 100;
+else {
+const wasteVal = clean(inputs.waste || inputs.waste_rate || inputs.scrap || inputs.loss);
+if (wasteVal > 0) theoreticalYield = 1 - (wasteVal > 1 ? wasteVal / 100 : wasteVal);
+}
+calcYield = theoreticalYield * 100;
+}
+// We removed per-node utilization calc to rely on global capacity
+let utilPct = 0;
+payload.push({
+node_id: nodeId,
+timestamp: now,
+quantity_kg: stats.quantity,
+recycled_kg: stats.recycled,
+yield_percent: calcYield,
+utilization_percent: utilPct
+});
+}
+}
+if (payload.length > 0) await supabase.from('tracking_data').insert(payload);
+return new Response(JSON.stringify({
+success: true,
+processed: payload.length
+}), {
+headers: {
+...corsHeaders,
+'Content-Type': 'application/json'
+},
+status: 200
+});
+} catch (err) {
+return new Response(JSON.stringify({
+success: false,
+error: err.message
+}), {
+headers: {
+...corsHeaders,
+'Content-Type': 'application/json'
+},
+status: 200
+});
+}
+});
+
+
